@@ -164,15 +164,14 @@ app.get("/shopify/test", async (req, res) => {
     const token = await prisma.token.findFirst({
       where: { shopId: shop.id }
     });
-    if (!token) return res.status(404).send("No token found");
 
-    // ⭐ FIX: ensure token.value is not null
-    if (!token.value) {
-      console.log("❌ Token value is null");
-      return res.status(500).send("Token value is missing");
+    // ⭐ FIX: combined guard
+    if (!token || !token.value) {
+      console.log("❌ Token missing or invalid");
+      return res.status(404).send("Token missing");
     }
 
-    const shopify = new ShopifyClient(shop.domain, token.value);
+    const shopify = new ShopifyClient(shop.domain, token.value!);
 
     const data = await shopify.get("/shop.json");
 
@@ -188,6 +187,8 @@ app.get("/shopify/test", async (req, res) => {
     res.status(500).send("Error calling Shopify API");
   }
 });
+
+
 
 
 // -----------------------------
@@ -217,18 +218,13 @@ app.get("/shopify/products", async (req, res) => {
 
     console.log("TOKEN USED:", token?.value);
 
-    if (!token) {
-      console.log("❌ No token found for shop:", shop.id);
-      return res.status(404).send("No token found");
+    // ⭐ FIX: combined guard
+    if (!token || !token.value) {
+      console.log("❌ Token missing or invalid");
+      return res.status(404).send("Token missing");
     }
 
-    // ⭐ FIX: ensure token.value is not null
-    if (!token.value) {
-      console.log("❌ Token value is null");
-      return res.status(500).send("Token value is missing");
-    }
-
-    const shopify = new ShopifyClient(shop.domain, token.value);
+    const shopify = new ShopifyClient(shop.domain, token.value!);
 
     const data = await shopify.get("/products.json");
 
@@ -240,6 +236,8 @@ app.get("/shopify/products", async (req, res) => {
     res.status(500).send("Error pulling products");
   }
 });
+
+
 
 
 
@@ -281,6 +279,12 @@ app.get("/shopify/store-shop", async (req, res) => {
       orderBy: [{ createdAt: "desc" }]
     });
 
+    // ⭐ FIX: handle null token
+    if (!token) {
+      console.log("❌ No token found for shop:", shop.id);
+      return res.status(404).send("Token not found");
+    }
+
     const client = new ShopifyClient(shop.domain, token.value);
     const data = await client.get("/shop.json");
 
@@ -313,7 +317,13 @@ app.get("/shopify/store-products", async (req, res) => {
       orderBy: [{ createdAt: "desc" }]
     });
 
-    const client = new ShopifyClient(shop.domain, token.value);
+    // ⭐ FIX: combined guard
+    if (!token || !token.value) {
+      console.log("❌ Token missing or invalid");
+      return res.status(404).send("Token missing");
+    }
+
+    const client = new ShopifyClient(shop.domain, token.value!);
     const data = await client.get("/products.json");
 
     for (const p of data.products) {
@@ -342,6 +352,7 @@ app.get("/shopify/store-products", async (req, res) => {
     res.status(500).send("Error saving products");
   }
 });
+
 
 
 // -----------------------------

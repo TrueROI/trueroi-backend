@@ -267,3 +267,135 @@ app.listen(PORT, () => {
 });
 
 console.log("SERVER FILE LOADED FROM:", __filename);
+
+// -----------------------------
+// ⭐ STORE SHOP INFO IN DB
+// -----------------------------
+app.get("/shopify/store-shop", async (req, res) => {
+  try {
+    const shop = await prisma.shop.findFirst();
+    if (!shop) return res.status(404).send("Shop not found");
+
+    const token = await prisma.token.findFirst({
+      where: { shopId: shop.id },
+      orderBy: [{ createdAt: "desc" }]
+    });
+
+    const client = new ShopifyClient(shop.domain, token.value);
+    const data = await client.get("/shop.json");
+
+    await prisma.shop.update({
+      where: { id: shop.id },
+      data: {
+        name: data.shop.name,
+        email: data.shop.email
+      }
+    });
+
+    res.send("Shop info saved");
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error saving shop info");
+  }
+});
+
+
+// -----------------------------
+// ⭐ STORE PRODUCTS IN DB
+// -----------------------------
+app.get("/shopify/store-products", async (req, res) => {
+  try {
+    const shop = await prisma.shop.findFirst();
+    if (!shop) return res.status(404).send("Shop not found");
+
+    const token = await prisma.token.findFirst({
+      where: { shopId: shop.id },
+      orderBy: [{ createdAt: "desc" }]
+    });
+
+    const client = new ShopifyClient(shop.domain, token.value);
+    const data = await client.get("/products.json");
+
+    for (const p of data.products) {
+      await prisma.product.upsert({
+        where: { shopifyId: p.id.toString() },
+        update: {
+          title: p.title,
+          bodyHtml: p.body_html,
+          vendor: p.vendor,
+          productType: p.product_type
+        },
+        create: {
+          shopId: shop.id,
+          shopifyId: p.id.toString(),
+          title: p.title,
+          bodyHtml: p.body_html,
+          vendor: p.vendor,
+          productType: p.product_type
+        }
+      });
+    }
+
+    res.send("Products saved");
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error saving products");
+  }
+});
+
+
+// -----------------------------
+// ⭐ STORE ORDERS IN DB
+// -----------------------------
+app.get("/shopify/store-orders", async (req, res) => {
+  try {
+    const shop = await prisma.shop.findFirst();
+    if (!shop) return res.status(404).send("Shop not found");
+
+    const token = await prisma.token.findFirst({
+      where: { shopId: shop.id },
+      orderBy: [{ createdAt: "desc" }]
+    });
+
+    // ⭐ FIX: handle null token
+    if (!token) {
+      console.log("❌ No token found for shop:", shop.id);
+      return res.status(404).send("No token found");
+    }
+
+    // ⭐ FIX: handle null token.value
+    if (!token.value) {
+      console.log("❌ Token value is null");
+      return res.status(500).send("Token value is missing");
+    }
+
+    // ⭐ FIX LOCATION 3 — tell TS token.value is safe
+    const client = new ShopifyClient(shop.domain, token.value!);
+
+    const data = await client.get("/orders.json");
+
+    for (const o of data.orders) {
+      await prisma.order.upsert({
+        where: { shopifyId: o.id.toString() },
+        update: {
+          name: o.name,
+          email: o.email,
+          totalPrice: o.total_price
+        },
+        create: {
+          shopId: shop.id,
+          shopifyId: o.id.toString(),
+          name: o.name,
+          email: o.email,
+          totalPrice: o.total_price
+        }
+      });
+    }
+
+    res.send("Orders saved");
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error saving orders");
+  }
+});
+

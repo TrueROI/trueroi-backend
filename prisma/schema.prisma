@@ -19,18 +19,22 @@ model User {
 
 model Shop {
   id        String   @id @default(uuid())
-  name      String
+  name      String?
   domain    String   @unique
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   tokens    Token[]
+  email     String?
+  products  Product[]
+  orders    Order[]
 }
 
 model Token {
   id                     String   @id @default(uuid())
   type                   String
-  value                  String
+  value                  String   
   refreshToken           String?
   expiresIn              Int?
   refreshTokenExpiresIn  Int?
@@ -41,3 +45,27 @@ model Token {
   user                   User     @relation(fields: [userId], references: [id])
 }
 
+model Product {
+  id          String   @id @default(uuid())
+  shopId      String
+  shop        Shop     @relation(fields: [shopId], references: [id])
+  shopifyId   String   @unique
+  title       String?
+  bodyHtml    String?
+  vendor      String?
+  productType String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Order {
+  id          String   @id @default(uuid())
+  shopId      String
+  shop        Shop     @relation(fields: [shopId], references: [id])
+  shopifyId   String   @unique
+  name        String?
+  email       String?
+  totalPrice  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

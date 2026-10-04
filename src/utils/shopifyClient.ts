@@ -7,49 +7,82 @@ export class ShopifyClient {
     this.accessToken = accessToken;
   }
 
+  // ⭐ Small helper for waiting between retries
+  private async wait(ms: number) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
   async get(path: string) {
     const url = `https://${this.shopDomain}/admin/api/2024-07${path}`;
 
-    try {
-      const response = await fetch(url, {
-        headers: {
-          "X-Shopify-Access-Token": this.accessToken,
-          "Content-Type": "application/json"
+    // ⭐ Retry up to 5 times
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      try {
+        const response = await fetch(url, {
+          headers: {
+            "X-Shopify-Access-Token": this.accessToken,
+            "Content-Type": "application/json"
+          }
+        });
+
+        // ⭐ Detect Shopify rate limit (429)
+        if (response.status === 429) {
+          console.log(`⚠️ Shopify rate limit hit on GET ${path}. Attempt ${attempt}/5`);
+          await this.wait(2000); // Shopify recommends ~2 seconds
+          continue; // retry
         }
-      });
 
-      if (!response.ok) {
-        throw new Error(`Shopify GET ${path} failed: ${response.status}`);
+        if (!response.ok) {
+          throw new Error(`Shopify GET ${path} failed: ${response.status}`);
+        }
+
+        return await response.json();
+
+      } catch (err) {
+        console.error(`Shopify GET error on attempt ${attempt}:`, err);
+
+        if (attempt === 5) throw err; // final failure
+
+        await this.wait(1000); // small backoff for other errors
       }
-
-      return await response.json();
-    } catch (err) {
-      console.error("Shopify GET error:", err);
-      throw err;
     }
   }
 
   async post(path: string, body: any) {
     const url = `https://${this.shopDomain}/admin/api/2024-07${path}`;
 
-    try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          "X-Shopify-Access-Token": this.accessToken,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(body)
-      });
+    // ⭐ Retry up to 5 times
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      try {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {
+            "X-Shopify-Access-Token": this.accessToken,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(body)
+        });
 
-      if (!response.ok) {
-        throw new Error(`Shopify POST ${path} failed: ${response.status}`);
+        // ⭐ Detect Shopify rate limit (429)
+        if (response.status === 429) {
+          console.log(`⚠️ Shopify rate limit hit on POST ${path}. Attempt ${attempt}/5`);
+          await this.wait(2000);
+          continue;
+        }
+
+        if (!response.ok) {
+          throw new Error(`Shopify POST ${path} failed: ${response.status}`);
+        }
+
+        return await response.json();
+
+      } catch (err) {
+        console.error(`Shopify POST error on attempt ${attempt}:`, err);
+
+        if (attempt === 5) throw err;
+
+        await this.wait(1000);
       }
-
-      return await response.json();
-    } catch (err) {
-      console.error("Shopify POST error:", err);
-      throw err;
     }
   }
 }

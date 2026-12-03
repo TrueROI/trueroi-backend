@@ -1,4 +1,7 @@
-export class ShopifyClient {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.ShopifyClient = void 0;
+class ShopifyClient {
     constructor(shopDomain, accessToken) {
         this.shopDomain = shopDomain;
         this.accessToken = accessToken;
@@ -70,3 +73,4 @@ export class ShopifyClient {
         }
     }
 }
+exports.ShopifyClient = ShopifyClient;

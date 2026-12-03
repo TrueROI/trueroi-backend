@@ -1,13 +1,18 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
-import express from "express";
-import cors from "cors";
-import routes from "./routes/index";
-import prisma from "./utils/db";
-import { ShopifyClient } from "./utils/shopifyClient";
-const app = express();
-app.use(cors());
-app.use(express.json());
+const express_1 = __importDefault(require("express"));
+const cors_1 = __importDefault(require("cors"));
+const index_1 = __importDefault(require("./routes/index"));
+const db_1 = __importDefault(require("./utils/db"));
+const shopifyClient_1 = require("./utils/shopifyClient");
+const app = (0, express_1.default)();
+app.use((0, cors_1.default)());
+app.use(express_1.default.json());
 // -----------------------------
 // BASIC HEALTH ROUTES
 // -----------------------------
@@ -22,7 +27,7 @@ app.get("/health", (req, res) => {
 });
 app.get("/health/db", async (req, res) => {
     try {
-        await prisma.$queryRaw `SELECT 1`;
+        await db_1.default.$queryRaw `SELECT 1`;
         res.json({ status: "ok", db: "connected" });
     }
     catch (err) {
@@ -92,11 +97,11 @@ app.get("/shopify/callback", async (req, res) => {
         console.log("Access token:", accessToken);
         console.log("Refresh token:", refreshToken);
         const DEFAULT_USER_ID = "4dc12f02-bf5d-4690-a609-c6806711d57c";
-        let shopRecord = await prisma.shop.findUnique({
+        let shopRecord = await db_1.default.shop.findUnique({
             where: { domain: shopDomain }
         });
         if (!shopRecord) {
-            shopRecord = await prisma.shop.create({
+            shopRecord = await db_1.default.shop.create({
                 data: {
                     name: shopDomain.replace(".myshopify.com", ""),
                     domain: shopDomain,
@@ -106,7 +111,7 @@ app.get("/shopify/callback", async (req, res) => {
             console.log("Created new shop:", shopRecord.id);
         }
         // ⭐ Save both access + refresh tokens
-        await prisma.token.create({
+        await db_1.default.token.create({
             data: {
                 type: "access",
                 value: accessToken,
@@ -135,10 +140,10 @@ app.get("/shopify/callback", async (req, res) => {
 // -----------------------------
 app.get("/shopify/test", async (req, res) => {
     try {
-        const shop = await prisma.shop.findFirst();
+        const shop = await db_1.default.shop.findFirst();
         if (!shop)
             return res.status(404).send("No shop found");
-        const token = await prisma.token.findFirst({
+        const token = await db_1.default.token.findFirst({
             where: { shopId: shop.id }
         });
         // ⭐ FIX: combined guard
@@ -146,7 +151,7 @@ app.get("/shopify/test", async (req, res) => {
             console.log("❌ Token missing or invalid");
             return res.status(404).send("Token missing");
         }
-        const shopify = new ShopifyClient(shop.domain, token.value);
+        const shopify = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
         const data = await shopify.get("/shop.json");
         console.log("Shopify API response:", data);
         res.json(data);
@@ -166,7 +171,7 @@ app.get("/shopify/test", async (req, res) => {
 // -----------------------------
 app.get("/shopify/products", async (req, res) => {
     try {
-        const shop = await prisma.shop.findFirst({
+        const shop = await db_1.default.shop.findFirst({
             where: { domain: { contains: "trueroi-dev-store" } },
             orderBy: { createdAt: "desc" }
         });
@@ -175,7 +180,7 @@ app.get("/shopify/products", async (req, res) => {
             console.log("❌ No shop found in DB");
             return res.status(404).send("No shop found");
         }
-        const token = await prisma.token.findFirst({
+        const token = await db_1.default.token.findFirst({
             where: { shopId: shop.id },
             orderBy: [
                 { createdAt: "desc" },
@@ -188,7 +193,7 @@ app.get("/shopify/products", async (req, res) => {
             console.log("❌ Token missing or invalid");
             return res.status(404).send("Token missing");
         }
-        const shopify = new ShopifyClient(shop.domain, token.value);
+        const shopify = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
         const data = await shopify.get("/products.json");
         console.log("Products:", data);
         res.json(data);
@@ -201,11 +206,11 @@ app.get("/shopify/products", async (req, res) => {
 // -----------------------------
 // API ROUTES
 // -----------------------------
-app.use("/api", routes);
+app.use("/api", index_1.default);
 // -----------------------------
 // DATABASE + SERVER START
 // -----------------------------
-prisma.$connect()
+db_1.default.$connect()
     .then(() => console.log("Connected to database"))
     .catch((err) => {
     if (err instanceof Error) {
@@ -225,10 +230,10 @@ console.log("SERVER FILE LOADED FROM:", __filename);
 // -----------------------------
 app.get("/shopify/store-shop", async (req, res) => {
     try {
-        const shop = await prisma.shop.findFirst();
+        const shop = await db_1.default.shop.findFirst();
         if (!shop)
             return res.status(404).send("Shop not found");
-        const token = await prisma.token.findFirst({
+        const token = await db_1.default.token.findFirst({
             where: { shopId: shop.id },
             orderBy: [{ createdAt: "desc" }]
         });
@@ -237,9 +242,9 @@ app.get("/shopify/store-shop", async (req, res) => {
             console.log("❌ No token found for shop:", shop.id);
             return res.status(404).send("Token not found");
         }
-        const client = new ShopifyClient(shop.domain, token.value);
+        const client = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
         const data = await client.get("/shop.json");
-        await prisma.shop.update({
+        await db_1.default.shop.update({
             where: { id: shop.id },
             data: {
                 name: data.shop.name,
@@ -258,10 +263,10 @@ app.get("/shopify/store-shop", async (req, res) => {
 // -----------------------------
 app.get("/shopify/store-products", async (req, res) => {
     try {
-        const shop = await prisma.shop.findFirst();
+        const shop = await db_1.default.shop.findFirst();
         if (!shop)
             return res.status(404).send("Shop not found");
-        const token = await prisma.token.findFirst({
+        const token = await db_1.default.token.findFirst({
             where: { shopId: shop.id },
             orderBy: [{ createdAt: "desc" }]
         });
@@ -270,10 +275,10 @@ app.get("/shopify/store-products", async (req, res) => {
             console.log("❌ Token missing or invalid");
             return res.status(404).send("Token missing");
         }
-        const client = new ShopifyClient(shop.domain, token.value);
+        const client = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
         const data = await client.get("/products.json");
         for (const p of data.products) {
-            await prisma.product.upsert({
+            await db_1.default.product.upsert({
                 where: { shopifyId: p.id.toString() },
                 update: {
                     title: p.title,
@@ -303,10 +308,10 @@ app.get("/shopify/store-products", async (req, res) => {
 // -----------------------------
 app.get("/shopify/store-orders", async (req, res) => {
     try {
-        const shop = await prisma.shop.findFirst();
+        const shop = await db_1.default.shop.findFirst();
         if (!shop)
             return res.status(404).send("Shop not found");
-        const token = await prisma.token.findFirst({
+        const token = await db_1.default.token.findFirst({
             where: { shopId: shop.id },
             orderBy: [{ createdAt: "desc" }]
         });
@@ -321,10 +326,10 @@ app.get("/shopify/store-orders", async (req, res) => {
             return res.status(500).send("Token value is missing");
         }
         // ⭐ FIX LOCATION 3 — tell TS token.value is safe
-        const client = new ShopifyClient(shop.domain, token.value);
+        const client = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
         const data = await client.get("/orders.json");
         for (const o of data.orders) {
-            await prisma.order.upsert({
+            await db_1.default.order.upsert({
                 where: { shopifyId: o.id.toString() },
                 update: {
                     name: o.name,

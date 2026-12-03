@@ -125,18 +125,23 @@ app.get("/shopify/callback", async (req, res) => {
       console.log("Created new shop:", shopRecord.id);
     }
 
-    // ⭐ Save both access + refresh tokens
-    await prisma.token.create({
-      data: {
-        type: "access",
-        value: accessToken,
-        refreshToken: refreshToken,
-        expiresIn: expiresIn,
-        refreshTokenExpiresIn: refreshTokenExpiresIn,
-        userId: DEFAULT_USER_ID,
-        shopId: shopRecord.id
-      }
-    });
+   // ⭐ Save both access + refresh tokens
+   // Delete any old tokens for this shop first, so /shopify/test doesn't keep picking the dead one
+   await prisma.token.deleteMany({
+    where: { shopId: shopRecord.id }
+  });
+
+   await prisma.token.create({
+     data: {
+      type: "access",
+      value: accessToken,
+      refreshToken: refreshToken,
+      expiresIn: expiresIn,
+      refreshTokenExpiresIn: refreshTokenExpiresIn,
+      userId: DEFAULT_USER_ID,
+      shopId: shopRecord.id
+     }
+   });
 
     console.log("Saved Shopify token for shop:", shopRecord.domain);
 
@@ -162,7 +167,8 @@ app.get("/shopify/test", async (req, res) => {
     if (!shop) return res.status(404).send("No shop found");
 
     const token = await prisma.token.findFirst({
-      where: { shopId: shop.id }
+      where: { shopId: shop.id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }]
     });
 
     // ⭐ FIX: combined guard

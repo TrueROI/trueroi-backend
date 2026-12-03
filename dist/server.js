@@ -111,6 +111,10 @@ app.get("/shopify/callback", async (req, res) => {
             console.log("Created new shop:", shopRecord.id);
         }
         // ⭐ Save both access + refresh tokens
+        // Delete any old tokens for this shop first, so /shopify/test doesn't keep picking the dead one
+        await db_1.default.token.deleteMany({
+            where: { shopId: shopRecord.id }
+        });
         await db_1.default.token.create({
             data: {
                 type: "access",
@@ -144,7 +148,8 @@ app.get("/shopify/test", async (req, res) => {
         if (!shop)
             return res.status(404).send("No shop found");
         const token = await db_1.default.token.findFirst({
-            where: { shopId: shop.id }
+            where: { shopId: shop.id },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }]
         });
         // ⭐ FIX: combined guard
         if (!token || !token.value) {

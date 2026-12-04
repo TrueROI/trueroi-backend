@@ -178,7 +178,7 @@ app.get("/shopify/test", async (req, res) => {
     }
 
     const shopify = new ShopifyClient(shop.domain, token.value!);
-
+    console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
     const data = await shopify.get("/shop.json");
 
     console.log("Shopify API response:", data);
@@ -231,7 +231,7 @@ app.get("/shopify/products", async (req, res) => {
     }
 
     const shopify = new ShopifyClient(shop.domain, token.value!);
-
+    console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
     const data = await shopify.get("/products.json");
 
     console.log("Products:", data);
@@ -388,7 +388,7 @@ app.get("/shopify/store-orders", async (req, res) => {
 
     // ⭐ FIX LOCATION 3 — tell TS token.value is safe
     const client = new ShopifyClient(shop.domain, token.value!);
-
+    console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
     const data = await client.get("/orders.json");
 
     for (const o of data.orders) {

@@ -157,6 +157,7 @@ app.get("/shopify/test", async (req, res) => {
             return res.status(404).send("Token missing");
         }
         const shopify = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
+        console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
         const data = await shopify.get("/shop.json");
         console.log("Shopify API response:", data);
         res.json(data);
@@ -199,6 +200,7 @@ app.get("/shopify/products", async (req, res) => {
             return res.status(404).send("Token missing");
         }
         const shopify = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
+        console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
         const data = await shopify.get("/products.json");
         console.log("Products:", data);
         res.json(data);
@@ -332,6 +334,7 @@ app.get("/shopify/store-orders", async (req, res) => {
         }
         // ⭐ FIX LOCATION 3 — tell TS token.value is safe
         const client = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
+        console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
         const data = await client.get("/orders.json");
         for (const o of data.orders) {
             await db_1.default.order.upsert({

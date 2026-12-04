@@ -33,8 +33,10 @@ export class ShopifyClient {
         }
 
         if (!response.ok) {
-          throw new Error(`Shopify GET ${path} failed: ${response.status}`);
-        }
+          const body = await response.text();
+          console.error(`Shopify GET ${path} failed: ${response.status} - ${body}`);
+         throw new Error(`Shopify GET ${path} failed: ${response.status} - ${body}`);
+    }
 
         return await response.json();
 

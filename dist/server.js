@@ -172,6 +172,29 @@ app.get("/shopify/test", async (req, res) => {
         res.status(500).send("Error calling Shopify API");
     }
 });
+app.get("/shopify/test-orders", async (req, res) => {
+    try {
+        const shop = await db_1.default.shop.findFirst();
+        if (!shop)
+            return res.status(404).send("No shop found");
+        const token = await db_1.default.token.findFirst({
+            where: { shopId: shop.id },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+        });
+        if (!token || !token.value) {
+            return res.status(404).send("No token found");
+        }
+        const shopify = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
+        console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
+        const data = await shopify.get("/orders.json?limit=10&status=any");
+        console.log("Shopify orders response:", data);
+        res.json(data);
+    }
+    catch (err) {
+        console.error("Shopify orders error:", err);
+        res.status(500).send("Error calling Shopify API");
+    }
+});
 // -----------------------------
 // ⭐ SHOPIFY PRODUCTS ROUTE
 // -----------------------------

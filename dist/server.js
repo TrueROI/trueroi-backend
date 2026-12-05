@@ -73,13 +73,13 @@ app.get("/shopify/callback", async (req, res) => {
     try {
         const response = await fetch(tokenUrl, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
                 client_id: clientId,
                 client_secret: clientSecret,
                 code,
-                expiring: true // ⭐ REQUIRED for public apps
-            })
+                expiring: "1",
+            }).toString(),
         });
         const text = await response.text();
         console.log("Shopify token response:", text);

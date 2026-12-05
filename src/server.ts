@@ -81,13 +81,13 @@ app.get("/shopify/callback", async (req, res) => {
   try {
     const response = await fetch(tokenUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
         client_id: clientId,
         client_secret: clientSecret,
         code,
-        expiring: true   // ⭐ REQUIRED for public apps
-      })
+        expiring: "1",
+      }).toString(),
     });
 
     const text = await response.text();
@@ -125,23 +125,23 @@ app.get("/shopify/callback", async (req, res) => {
       console.log("Created new shop:", shopRecord.id);
     }
 
-   // ⭐ Save both access + refresh tokens
-   // Delete any old tokens for this shop first, so /shopify/test doesn't keep picking the dead one
-   await prisma.token.deleteMany({
-    where: { shopId: shopRecord.id }
-  });
+    // ⭐ Save both access + refresh tokens
+    // Delete any old tokens for this shop first, so /shopify/test doesn't keep picking the dead one
+    await prisma.token.deleteMany({
+      where: { shopId: shopRecord.id }
+    });
 
-   await prisma.token.create({
-     data: {
-      type: "access",
-      value: accessToken,
-      refreshToken: refreshToken,
-      expiresIn: expiresIn,
-      refreshTokenExpiresIn: refreshTokenExpiresIn,
-      userId: DEFAULT_USER_ID,
-      shopId: shopRecord.id
-     }
-   });
+    await prisma.token.create({
+      data: {
+        type: "access",
+        value: accessToken,
+        refreshToken: refreshToken,
+        expiresIn: expiresIn,
+        refreshTokenExpiresIn: refreshTokenExpiresIn,
+        userId: DEFAULT_USER_ID,
+        shopId: shopRecord.id
+      }
+    });
 
     console.log("Saved Shopify token for shop:", shopRecord.domain);
 

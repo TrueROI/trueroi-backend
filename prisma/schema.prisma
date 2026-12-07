@@ -59,13 +59,24 @@ model Product {
 }
 
 model Order {
-  id          String   @id @default(uuid())
-  shopId      String
-  shop        Shop     @relation(fields: [shopId], references: [id])
-  shopifyId   String   @unique
-  name        String?
-  email       String?
-  totalPrice  String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id               String   @id @default(uuid())
+  shopId           String
+  shop             Shop     @relation(fields: [shopId], references: [id])
+  shopifyId        String   @unique
+  name             String?
+  email            String?
+  totalPrice       String?
+  rawRevenue       Decimal? @db.Decimal(12, 2)
+  adjustedRevenue  Decimal? @db.Decimal(12, 2)
+  subtotal         Decimal? @db.Decimal(12, 2)
+  totalDiscounts   Decimal? @db.Decimal(12, 2)
+  totalRefunds     Decimal? @db.Decimal(12, 2)
+  totalTax         Decimal? @db.Decimal(12, 2)
+  totalShipping    Decimal? @db.Decimal(12, 2)
+  totalTip         Decimal? @db.Decimal(12, 2)
+  giftCardAmount   Decimal? @db.Decimal(12, 2)
+  currency         String?
+  financialStatus  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 }

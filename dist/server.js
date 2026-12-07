@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+const revenue_1 = require("./utils/revenue");
 const express_1 = __importDefault(require("express"));
 const cors_1 = __importDefault(require("cors"));
 const index_1 = __importDefault(require("./routes/index"));
@@ -378,34 +379,50 @@ app.get("/shopify/store-orders", async (req, res) => {
             where: { shopId: shop.id },
             orderBy: [{ createdAt: "desc" }]
         });
-        // ⭐ FIX: handle null token
-        if (!token) {
-            console.log("❌ No token found for shop:", shop.id);
-            return res.status(404).send("No token found");
+        if (!token || !token.value) {
+            console.log("❌ Token missing or invalid");
+            return res.status(404).send("Token missing");
         }
-        // ⭐ FIX: handle null token.value
-        if (!token.value) {
-            console.log("❌ Token value is null");
-            return res.status(500).send("Token value is missing");
-        }
-        // ⭐ FIX LOCATION 3 — tell TS token.value is safe
         const client = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
         console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
         const data = await client.get("/orders.json");
         for (const o of data.orders) {
+            const rev = (0, revenue_1.calculateRevenue)(o);
             await db_1.default.order.upsert({
                 where: { shopifyId: o.id.toString() },
                 update: {
                     name: o.name,
                     email: o.email,
-                    totalPrice: o.total_price
+                    totalPrice: o.total_price,
+                    rawRevenue: rev.rawRevenue,
+                    adjustedRevenue: rev.adjustedRevenue,
+                    subtotal: rev.subtotal,
+                    totalDiscounts: rev.discounts,
+                    totalRefunds: rev.refunds,
+                    totalTax: rev.tax,
+                    totalShipping: rev.shipping,
+                    totalTip: rev.tip,
+                    giftCardAmount: rev.giftCards,
+                    currency: rev.currency,
+                    financialStatus: rev.financialStatus,
                 },
                 create: {
                     shopId: shop.id,
                     shopifyId: o.id.toString(),
                     name: o.name,
                     email: o.email,
-                    totalPrice: o.total_price
+                    totalPrice: o.total_price,
+                    rawRevenue: rev.rawRevenue,
+                    adjustedRevenue: rev.adjustedRevenue,
+                    subtotal: rev.subtotal,
+                    totalDiscounts: rev.discounts,
+                    totalRefunds: rev.refunds,
+                    totalTax: rev.tax,
+                    totalShipping: rev.shipping,
+                    totalTip: rev.tip,
+                    giftCardAmount: rev.giftCards,
+                    currency: rev.currency,
+                    financialStatus: rev.financialStatus,
                 }
             });
         }

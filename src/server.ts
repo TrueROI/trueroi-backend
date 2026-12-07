@@ -1,5 +1,6 @@
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+import { calculateRevenue } from "./utils/revenue";
 import express from "express";
 import cors from "cors";
 import routes from "./routes/index";
@@ -425,37 +426,52 @@ app.get("/shopify/store-orders", async (req, res) => {
       orderBy: [{ createdAt: "desc" }]
     });
 
-    // ⭐ FIX: handle null token
-    if (!token) {
-      console.log("❌ No token found for shop:", shop.id);
-      return res.status(404).send("No token found");
+    if (!token || !token.value) {
+      console.log("❌ Token missing or invalid");
+      return res.status(404).send("Token missing");
     }
 
-    // ⭐ FIX: handle null token.value
-    if (!token.value) {
-      console.log("❌ Token value is null");
-      return res.status(500).send("Token value is missing");
-    }
-
-    // ⭐ FIX LOCATION 3 — tell TS token.value is safe
     const client = new ShopifyClient(shop.domain, token.value!);
     console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
     const data = await client.get("/orders.json");
 
     for (const o of data.orders) {
+      const rev = calculateRevenue(o);
       await prisma.order.upsert({
         where: { shopifyId: o.id.toString() },
         update: {
           name: o.name,
           email: o.email,
-          totalPrice: o.total_price
+          totalPrice: o.total_price,
+          rawRevenue: rev.rawRevenue,
+          adjustedRevenue: rev.adjustedRevenue,
+          subtotal: rev.subtotal,
+          totalDiscounts: rev.discounts,
+          totalRefunds: rev.refunds,
+          totalTax: rev.tax,
+          totalShipping: rev.shipping,
+          totalTip: rev.tip,
+          giftCardAmount: rev.giftCards,
+          currency: rev.currency,
+          financialStatus: rev.financialStatus,
         },
         create: {
           shopId: shop.id,
           shopifyId: o.id.toString(),
           name: o.name,
           email: o.email,
-          totalPrice: o.total_price
+          totalPrice: o.total_price,
+          rawRevenue: rev.rawRevenue,
+          adjustedRevenue: rev.adjustedRevenue,
+          subtotal: rev.subtotal,
+          totalDiscounts: rev.discounts,
+          totalRefunds: rev.refunds,
+          totalTax: rev.tax,
+          totalShipping: rev.shipping,
+          totalTip: rev.tip,
+          giftCardAmount: rev.giftCards,
+          currency: rev.currency,
+          financialStatus: rev.financialStatus,
         }
       });
     }

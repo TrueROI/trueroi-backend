@@ -139,6 +139,35 @@ app.get("/shopify/callback", async (req, res) => {
         res.status(500).send("Internal server error");
     }
 });
+async function refreshShopifyToken(shopDomain, token) {
+    if (!token.refreshToken)
+        throw new Error("No refresh token saved — reinstall to get one");
+    const response = await fetch(`https://${shopDomain}/admin/oauth/access_token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+            grant_type: "refresh_token",
+            client_id: process.env.SHOPIFY_API_KEY,
+            client_secret: process.env.SHOPIFY_API_SECRET,
+            refresh_token: token.refreshToken,
+        }).toString(),
+    });
+    const text = await response.text();
+    console.log("Shopify refresh response:", text);
+    if (!response.ok)
+        throw new Error("Token refresh failed: " + text);
+    const data = JSON.parse(text);
+    await db_1.default.token.update({
+        where: { id: token.id },
+        data: {
+            value: data.access_token,
+            refreshToken: data.refresh_token ?? token.refreshToken,
+            expiresIn: data.expires_in,
+            refreshTokenExpiresIn: data.refresh_token_expires_in,
+        },
+    });
+    return data.access_token;
+}
 // -----------------------------
 // ⭐ SHOPIFY API TEST ROUTE
 // -----------------------------
@@ -177,16 +206,20 @@ app.get("/shopify/test-orders", async (req, res) => {
         const shop = await db_1.default.shop.findFirst();
         if (!shop)
             return res.status(404).send("No shop found");
-        const token = await db_1.default.token.findFirst({
-            where: { shopId: shop.id },
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }]
-        });
-        if (!token || !token.value) {
+        const token = await db_1.default.token.findFirst({ where: { shopId: shop.id } });
+        if (!token || !token.value)
             return res.status(404).send("No token found");
+        let shopify = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
+        let data;
+        try {
+            data = await shopify.get("/orders.json?limit=10&status=any");
         }
-        const shopify = new shopifyClient_1.ShopifyClient(shop.domain, token.value);
-        console.log(`[AUDIT] ${new Date().toISOString()} - accessed customer data for shop ${shop.domain}`);
-        const data = await shopify.get("/orders.json?limit=10&status=any");
+        catch (err) {
+            console.log("First orders call failed, refreshing token and retrying once...", err);
+            const freshToken = await refreshShopifyToken(shop.domain, token);
+            shopify = new shopifyClient_1.ShopifyClient(shop.domain, freshToken);
+            data = await shopify.get("/orders.json?limit=10&status=any");
+        }
         console.log("Shopify orders response:", data);
         res.json(data);
     }

@@ -387,6 +387,17 @@ app.get("/shopify/metrics", async (req, res) => {
             orderBy: { createdAt: "asc" },
         });
         const data = (0, metrics_1.aggregateMetrics)(orders);
+        await db_1.default.aggregateMetric.create({
+            data: {
+                shopId: shop.id,
+                totalOrders: data.totalOrders,
+                totalRevenue: data.totalRevenue,
+                totalFees: data.totalFees,
+                totalShipping: data.totalShipping,
+                totalNet: data.totalNet,
+                averageOrderValue: data.averageOrderValue,
+            },
+        });
         metricsCache = { shopId: shop.id, data, expiresAt: Date.now() + 60000 };
         res.json({ cached: false, ...data });
     }

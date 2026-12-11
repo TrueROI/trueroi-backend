@@ -79,4 +79,7 @@ model Order {
   financialStatus  String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+  totalFees        Decimal? @db.Decimal(12, 2)
+  appFees          Decimal? @db.Decimal(12, 2)
+  marketplaceFees  Decimal? @db.Decimal(12, 2)
 }

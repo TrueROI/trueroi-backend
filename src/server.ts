@@ -1,5 +1,6 @@
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+import { calculateFees } from "./utils/fees";
 import { calculateRevenue } from "./utils/revenue";
 import express from "express";
 import cors from "cors";
@@ -300,15 +301,24 @@ app.get("/shopify/order-fees", async (req, res) => {
     if (data.errors) return res.status(500).json(data);
 
     const transactions = data.data?.order?.transactions ?? [];
-    const totalFees = transactions
-      .filter((tx: any) => tx.status === "SUCCESS" && (tx.kind === "SALE" || tx.kind === "CAPTURE"))
-      .flatMap((tx: any) => tx.fees ?? [])
-      .reduce((sum: number, fee: any) => sum + parseFloat(fee.amount?.amount ?? "0"), 0);
+    const fees = calculateFees(transactions);
+
+    await prisma.order.updateMany({
+      where: { shopifyId: orderId },
+      data: {
+        totalFees: fees.totalFees,
+        appFees: fees.appFees,
+        marketplaceFees: fees.marketplaceFees,
+      },
+    });
 
     res.json({
       order: data.data?.order?.name,
-      totalFees,
-      currency: transactions.flatMap((tx: any) => tx.fees ?? [])[0]?.amount?.currencyCode ?? "USD",
+      totalFees: fees.totalFees,
+      gatewayFees: fees.gatewayFees,
+      appFees: fees.appFees,
+      marketplaceFees: fees.marketplaceFees,
+      currency: fees.currency ?? "USD",
       transactions,
     });
   } catch (err) {

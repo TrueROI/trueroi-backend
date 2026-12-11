@@ -229,6 +229,73 @@ app.get("/shopify/test-orders", async (req, res) => {
         res.status(500).send("Error calling Shopify API");
     }
 });
+app.get("/shopify/order-fees", async (req, res) => {
+    try {
+        const orderId = req.query.orderId;
+        if (!orderId)
+            return res.status(400).send("Missing orderId parameter");
+        const shop = await db_1.default.shop.findFirst();
+        if (!shop)
+            return res.status(404).send("No shop found");
+        const token = await db_1.default.token.findFirst({
+            where: { shopId: shop.id },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+        });
+        if (!token || !token.value)
+            return res.status(404).send("No token found");
+        const query = `
+      query OrderFees($id: ID!) {
+        order(id: $id) {
+          name
+          transactions {
+            kind
+            status
+            gateway
+            fees {
+              amount { amount currencyCode }
+              flatFee { amount currencyCode }
+              rate
+              type
+            }
+          }
+        }
+      }
+    `;
+        const response = await fetch(`https://${shop.domain}/admin/api/2026-04/graphql.json`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Shopify-Access-Token": token.value,
+            },
+            body: JSON.stringify({
+                query,
+                variables: { id: `gid://shopify/Order/${orderId}` },
+            }),
+        });
+        const text = await response.text();
+        console.log("Shopify GraphQL fees response:", text);
+        if (!response.ok)
+            return res.status(500).send("GraphQL fees call failed: " + text);
+        const data = JSON.parse(text);
+        if (data.errors)
+            return res.status(500).json(data);
+        const transactions = data.data?.order?.transactions ?? [];
+        const totalFees = transactions
+            .filter((tx) => tx.status === "SUCCESS" && (tx.kind === "SALE" || tx.kind === "CAPTURE"))
+            .flatMap((tx) => tx.fees ?? [])
+            .reduce((sum, fee) => sum + parseFloat(fee.amount?.amount ?? "0"), 0);
+        res.json({
+            order: data.data?.order?.name,
+            totalFees,
+            currency: transactions.flatMap((tx) => tx.fees ?? [])[0]?.amount?.currencyCode ?? "USD",
+            transactions,
+        });
+    }
+    catch (err) {
+        console.error("Shopify GraphQL fees error:", err);
+        res.status(500).send("Error calling Shopify API");
+    }
+});
 app.get("/shopify/order-transactions", async (req, res) => {
     try {
         const orderId = req.query.orderId;

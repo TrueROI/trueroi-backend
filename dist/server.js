@@ -307,6 +307,28 @@ app.get("/shopify/order-fees", async (req, res) => {
         res.status(500).send("Error calling Shopify API");
     }
 });
+app.get("/shopify/profit-summary", async (req, res) => {
+    try {
+        const period = req.query.period || "day";
+        if (!["day", "week", "month"].includes(period)) {
+            return res.status(400).send("period must be day, week, or month");
+        }
+        const shop = await db_1.default.shop.findFirst();
+        if (!shop)
+            return res.status(404).send("No shop found");
+        const orders = await db_1.default.order.findMany({
+            where: { shopId: shop.id },
+            select: { createdAt: true, netProfit: true },
+            orderBy: { createdAt: "asc" },
+        });
+        const summary = (0, profit_1.aggregateNetProfit)(orders, period);
+        res.json({ period, summary });
+    }
+    catch (err) {
+        console.error("Profit summary error:", err);
+        res.status(500).send("Error calculating profit summary");
+    }
+});
 app.get("/shopify/order-transactions", async (req, res) => {
     try {
         const orderId = req.query.orderId;

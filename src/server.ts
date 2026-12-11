@@ -329,6 +329,34 @@ app.get("/shopify/order-fees", async (req, res) => {
   }
 });
 
+app.get("/shopify/profit-summary", async (req, res) => {
+  try {
+    const period = (req.query.period as string) || "day";
+    if (!["day", "week", "month"].includes(period)) {
+      return res.status(400).send("period must be day, week, or month");
+    }
+
+    const shop = await prisma.shop.findFirst();
+    if (!shop) return res.status(404).send("No shop found");
+
+    const orders = await prisma.order.findMany({
+      where: { shopId: shop.id },
+      select: { createdAt: true, netProfit: true },
+      orderBy: { createdAt: "asc" },
+    });
+
+    const summary = aggregateNetProfit(
+      orders,
+      period as "day" | "week" | "month"
+    );
+
+    res.json({ period, summary });
+  } catch (err) {
+    console.error("Profit summary error:", err);
+    res.status(500).send("Error calculating profit summary");
+  }
+});
+
 app.get("/shopify/order-transactions", async (req, res) => {
   try {
     const orderId = req.query.orderId as string;

@@ -305,14 +305,33 @@ app.get("/shopify/order-fees", async (req, res) => {
     const transactions = data.data?.order?.transactions ?? [];
     const fees = calculateFees(transactions);
 
-    await prisma.order.updateMany({
+    // Recalculate net profit now that fees are known, using the
+    // revenue / shipping / COGS / tax already stored on the order.
+    const existingOrder = await prisma.order.findUnique({
       where: { shopifyId: orderId },
-      data: {
-        totalFees: fees.totalFees,
-        appFees: fees.appFees,
-        marketplaceFees: fees.marketplaceFees,
-      },
     });
+
+    let netProfit: number | null = null;
+    if (existingOrder) {
+      const profit = calculateNetProfit({
+        adjustedRevenue: Number(existingOrder.adjustedRevenue ?? 0),
+        totalFees: fees.totalFees,
+        shippingCost: Number(existingOrder.shippingCost ?? 0),
+        cogs: Number(existingOrder.cogs ?? 0),
+        tax: Number(existingOrder.taxAdjustment ?? existingOrder.totalTax ?? 0),
+      });
+      netProfit = profit.netProfit;
+
+      await prisma.order.update({
+        where: { shopifyId: orderId },
+        data: {
+          totalFees: fees.totalFees,
+          appFees: fees.appFees,
+          marketplaceFees: fees.marketplaceFees,
+          netProfit: profit.netProfit,
+        },
+      });
+    }
 
     res.json({
       order: data.data?.order?.name,
@@ -320,6 +339,7 @@ app.get("/shopify/order-fees", async (req, res) => {
       gatewayFees: fees.gatewayFees,
       appFees: fees.appFees,
       marketplaceFees: fees.marketplaceFees,
+      netProfit,
       currency: fees.currency ?? "USD",
       transactions,
     });

@@ -284,20 +284,38 @@ app.get("/shopify/order-fees", async (req, res) => {
             return res.status(500).json(data);
         const transactions = data.data?.order?.transactions ?? [];
         const fees = (0, fees_1.calculateFees)(transactions);
-        await db_1.default.order.updateMany({
+        // Recalculate net profit now that fees are known, using the
+        // revenue / shipping / COGS / tax already stored on the order.
+        const existingOrder = await db_1.default.order.findUnique({
             where: { shopifyId: orderId },
-            data: {
-                totalFees: fees.totalFees,
-                appFees: fees.appFees,
-                marketplaceFees: fees.marketplaceFees,
-            },
         });
+        let netProfit = null;
+        if (existingOrder) {
+            const profit = (0, profit_1.calculateNetProfit)({
+                adjustedRevenue: Number(existingOrder.adjustedRevenue ?? 0),
+                totalFees: fees.totalFees,
+                shippingCost: Number(existingOrder.shippingCost ?? 0),
+                cogs: Number(existingOrder.cogs ?? 0),
+                tax: Number(existingOrder.taxAdjustment ?? existingOrder.totalTax ?? 0),
+            });
+            netProfit = profit.netProfit;
+            await db_1.default.order.update({
+                where: { shopifyId: orderId },
+                data: {
+                    totalFees: fees.totalFees,
+                    appFees: fees.appFees,
+                    marketplaceFees: fees.marketplaceFees,
+                    netProfit: profit.netProfit,
+                },
+            });
+        }
         res.json({
             order: data.data?.order?.name,
             totalFees: fees.totalFees,
             gatewayFees: fees.gatewayFees,
             appFees: fees.appFees,
             marketplaceFees: fees.marketplaceFees,
+            netProfit,
             currency: fees.currency ?? "USD",
             transactions,
         });

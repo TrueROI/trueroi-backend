@@ -1,5 +1,6 @@
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+import { calculateShipping } from "./utils/shipping";
 import { calculateFees } from "./utils/fees";
 import { calculateRevenue } from "./utils/revenue";
 import express from "express";
@@ -541,6 +542,7 @@ app.get("/shopify/store-orders", async (req, res) => {
 
     for (const o of data.orders) {
       const rev = calculateRevenue(o);
+      const ship = calculateShipping(o);
       await prisma.order.upsert({
         where: { shopifyId: o.id.toString() },
         update: {
@@ -553,11 +555,13 @@ app.get("/shopify/store-orders", async (req, res) => {
           totalDiscounts: rev.discounts,
           totalRefunds: rev.refunds,
           totalTax: rev.tax,
-          totalShipping: rev.shipping,
+          totalShipping: ship.shippingCharged,
           totalTip: rev.tip,
           giftCardAmount: rev.giftCards,
           currency: rev.currency,
           financialStatus: rev.financialStatus,
+          shippingCost: ship.shippingCost,
+          isFreeShipping: ship.isFreeShipping,
         },
         create: {
           shopId: shop.id,
@@ -571,11 +575,13 @@ app.get("/shopify/store-orders", async (req, res) => {
           totalDiscounts: rev.discounts,
           totalRefunds: rev.refunds,
           totalTax: rev.tax,
-          totalShipping: rev.shipping,
+          totalShipping: ship.shippingCharged,
           totalTip: rev.tip,
           giftCardAmount: rev.giftCards,
           currency: rev.currency,
           financialStatus: rev.financialStatus,
+          shippingCost: ship.shippingCost,
+          isFreeShipping: ship.isFreeShipping,
         }
       });
     }

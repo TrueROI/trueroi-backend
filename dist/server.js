@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+const shipping_1 = require("./utils/shipping");
 const fees_1 = require("./utils/fees");
 const revenue_1 = require("./utils/revenue");
 const express_1 = __importDefault(require("express"));
@@ -488,6 +489,7 @@ app.get("/shopify/store-orders", async (req, res) => {
         const data = await client.get("/orders.json");
         for (const o of data.orders) {
             const rev = (0, revenue_1.calculateRevenue)(o);
+            const ship = (0, shipping_1.calculateShipping)(o);
             await db_1.default.order.upsert({
                 where: { shopifyId: o.id.toString() },
                 update: {
@@ -500,11 +502,13 @@ app.get("/shopify/store-orders", async (req, res) => {
                     totalDiscounts: rev.discounts,
                     totalRefunds: rev.refunds,
                     totalTax: rev.tax,
-                    totalShipping: rev.shipping,
+                    totalShipping: ship.shippingCharged,
                     totalTip: rev.tip,
                     giftCardAmount: rev.giftCards,
                     currency: rev.currency,
                     financialStatus: rev.financialStatus,
+                    shippingCost: ship.shippingCost,
+                    isFreeShipping: ship.isFreeShipping,
                 },
                 create: {
                     shopId: shop.id,
@@ -518,11 +522,13 @@ app.get("/shopify/store-orders", async (req, res) => {
                     totalDiscounts: rev.discounts,
                     totalRefunds: rev.refunds,
                     totalTax: rev.tax,
-                    totalShipping: rev.shipping,
+                    totalShipping: ship.shippingCharged,
                     totalTip: rev.tip,
                     giftCardAmount: rev.giftCards,
                     currency: rev.currency,
                     financialStatus: rev.financialStatus,
+                    shippingCost: ship.shippingCost,
+                    isFreeShipping: ship.isFreeShipping,
                 }
             });
         }

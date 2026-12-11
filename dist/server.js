@@ -384,6 +384,7 @@ app.get("/shopify/metrics", async (req, res) => {
         }
         const orders = await db_1.default.order.findMany({
             where: { shopId: shop.id },
+            include: { lineItems: true },
             orderBy: { createdAt: "asc" },
         });
         const data = (0, metrics_1.aggregateMetrics)(orders);
@@ -597,7 +598,7 @@ app.get("/shopify/store-orders", async (req, res) => {
                 cogs: 0,
                 tax: rev.tax,
             });
-            await db_1.default.order.upsert({
+            const savedOrder = await db_1.default.order.upsert({
                 where: { shopifyId: o.id.toString() },
                 update: {
                     name: o.name,
@@ -644,6 +645,32 @@ app.get("/shopify/store-orders", async (req, res) => {
                     netProfit: profit.netProfit,
                 }
             });
+            for (const item of o.line_items ?? []) {
+                await db_1.default.orderLineItem.upsert({
+                    where: { shopifyId: item.id.toString() },
+                    update: {
+                        orderId: savedOrder.id,
+                        productId: item.product_id?.toString() ?? null,
+                        variantId: item.variant_id?.toString() ?? null,
+                        title: item.title,
+                        quantity: item.quantity ?? 1,
+                        price: parseFloat(item.price ?? "0"),
+                        totalDiscount: parseFloat(item.total_discount ?? "0"),
+                        giftCard: item.gift_card ?? false,
+                    },
+                    create: {
+                        orderId: savedOrder.id,
+                        shopifyId: item.id.toString(),
+                        productId: item.product_id?.toString() ?? null,
+                        variantId: item.variant_id?.toString() ?? null,
+                        title: item.title,
+                        quantity: item.quantity ?? 1,
+                        price: parseFloat(item.price ?? "0"),
+                        totalDiscount: parseFloat(item.total_discount ?? "0"),
+                        giftCard: item.gift_card ?? false,
+                    },
+                });
+            }
         }
         res.send("Orders saved");
     }

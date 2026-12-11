@@ -418,6 +418,7 @@ app.get("/shopify/metrics", async (req, res) => {
 
     const orders = await prisma.order.findMany({
       where: { shopId: shop.id },
+      include: { lineItems: true },
       orderBy: { createdAt: "asc" },
     });
 
@@ -660,13 +661,13 @@ app.get("/shopify/store-orders", async (req, res) => {
       const rev = calculateRevenue(o);
       const ship = calculateShipping(o);
       const profit = calculateNetProfit({
-  adjustedRevenue: rev.adjustedRevenue,
-  totalFees: 0,
-  shippingCost: ship.shippingCost,
-  cogs: 0,
-  tax: rev.tax,
-});
-      await prisma.order.upsert({
+        adjustedRevenue: rev.adjustedRevenue,
+        totalFees: 0,
+        shippingCost: ship.shippingCost,
+        cogs: 0,
+        tax: rev.tax,
+      });
+      const savedOrder = await prisma.order.upsert({
         where: { shopifyId: o.id.toString() },
         update: {
           name: o.name,
@@ -713,6 +714,33 @@ app.get("/shopify/store-orders", async (req, res) => {
           netProfit: profit.netProfit,
         }
       });
+
+      for (const item of o.line_items ?? []) {
+        await prisma.orderLineItem.upsert({
+          where: { shopifyId: item.id.toString() },
+          update: {
+            orderId: savedOrder.id,
+            productId: item.product_id?.toString() ?? null,
+            variantId: item.variant_id?.toString() ?? null,
+            title: item.title,
+            quantity: item.quantity ?? 1,
+            price: parseFloat(item.price ?? "0"),
+            totalDiscount: parseFloat(item.total_discount ?? "0"),
+            giftCard: item.gift_card ?? false,
+          },
+          create: {
+            orderId: savedOrder.id,
+            shopifyId: item.id.toString(),
+            productId: item.product_id?.toString() ?? null,
+            variantId: item.variant_id?.toString() ?? null,
+            title: item.title,
+            quantity: item.quantity ?? 1,
+            price: parseFloat(item.price ?? "0"),
+            totalDiscount: parseFloat(item.total_discount ?? "0"),
+            giftCard: item.gift_card ?? false,
+          },
+        });
+      }
     }
 
     res.send("Orders saved");
@@ -721,4 +749,3 @@ app.get("/shopify/store-orders", async (req, res) => {
     res.status(500).send("Error saving orders");
   }
 });
-

@@ -23,6 +23,26 @@ function aggregateMetrics(orders) {
         const key = o.email && o.email.trim() !== "" ? o.email : "unknown";
         byCustomer.set(key, (byCustomer.get(key) ?? 0) + toCents(o.netProfit));
     }
+    // Profit per product: allocate each order's net profit across its
+    // line items by revenue share, so product totals sum to total net.
+    const byProduct = new Map();
+    for (const o of orders) {
+        const items = o.lineItems ?? [];
+        const orderRevenueCents = items.reduce((s, item) => s + toCents(item.price) * (item.quantity ?? 1) - toCents(item.totalDiscount), 0);
+        for (const item of items) {
+            const itemRevenueCents = toCents(item.price) * (item.quantity ?? 1) - toCents(item.totalDiscount);
+            const share = orderRevenueCents > 0 ? itemRevenueCents / orderRevenueCents : 0;
+            const allocatedCents = Math.round(toCents(o.netProfit) * share);
+            const key = item.productId ?? item.title ?? "unknown";
+            const existing = byProduct.get(key);
+            if (existing) {
+                existing.cents += allocatedCents;
+            }
+            else {
+                byProduct.set(key, { productId: key, title: item.title ?? null, cents: allocatedCents });
+            }
+        }
+    }
     return {
         totalOrders: orders.length,
         totalRevenue: dollars(totalRevenueCents),
@@ -30,7 +50,11 @@ function aggregateMetrics(orders) {
         totalShipping: dollars(totalShippingCents),
         totalNet: dollars(totalNetCents),
         averageOrderValue: dollars(averageOrderValueCents),
-        profitPerProduct: [],
+        profitPerProduct: [...byProduct.values()].map((p) => ({
+            productId: p.productId,
+            title: p.title,
+            netProfit: dollars(p.cents),
+        })),
         profitPerCustomer: [...byCustomer.entries()].map(([email, cents]) => ({
             email,
             netProfit: dollars(cents),

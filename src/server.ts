@@ -247,6 +247,30 @@ app.get("/shopify/test-orders", async (req, res) => {
   }
 });
 
+app.get("/shopify/order-transactions", async (req, res) => {
+  try {
+    const orderId = req.query.orderId as string;
+    if (!orderId) return res.status(400).send("Missing orderId parameter");
+
+    const shop = await prisma.shop.findFirst();
+    if (!shop) return res.status(404).send("No shop found");
+
+    const token = await prisma.token.findFirst({
+      where: { shopId: shop.id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+    });
+    if (!token || !token.value) return res.status(404).send("No token found");
+
+    const shopify = new ShopifyClient(shop.domain, token.value!);
+    const data = await shopify.get(`/orders/${orderId}/transactions.json`);
+    console.log("Shopify transactions response:", data);
+    res.json(data);
+  } catch (err) {
+    console.error("Shopify transactions error:", err);
+    res.status(500).send("Error calling Shopify API");
+  }
+});
+
 
 
 // -----------------------------

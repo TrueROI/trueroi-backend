@@ -1,5 +1,6 @@
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+import { calculateNetProfit, aggregateNetProfit } from "./utils/profit";
 import { calculateShipping } from "./utils/shipping";
 import { calculateFees } from "./utils/fees";
 import { calculateRevenue } from "./utils/revenue";
@@ -543,6 +544,13 @@ app.get("/shopify/store-orders", async (req, res) => {
     for (const o of data.orders) {
       const rev = calculateRevenue(o);
       const ship = calculateShipping(o);
+      const profit = calculateNetProfit({
+  adjustedRevenue: rev.adjustedRevenue,
+  totalFees: 0,
+  shippingCost: ship.shippingCost,
+  cogs: 0,
+  tax: rev.tax,
+});
       await prisma.order.upsert({
         where: { shopifyId: o.id.toString() },
         update: {
@@ -562,6 +570,9 @@ app.get("/shopify/store-orders", async (req, res) => {
           financialStatus: rev.financialStatus,
           shippingCost: ship.shippingCost,
           isFreeShipping: ship.isFreeShipping,
+          cogs: profit.cogs,
+          taxAdjustment: profit.taxAdjustment,
+          netProfit: profit.netProfit,
         },
         create: {
           shopId: shop.id,
@@ -582,6 +593,9 @@ app.get("/shopify/store-orders", async (req, res) => {
           financialStatus: rev.financialStatus,
           shippingCost: ship.shippingCost,
           isFreeShipping: ship.isFreeShipping,
+          cogs: profit.cogs,
+          taxAdjustment: profit.taxAdjustment,
+          netProfit: profit.netProfit,
         }
       });
     }

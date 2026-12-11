@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+const profit_1 = require("./utils/profit");
 const shipping_1 = require("./utils/shipping");
 const fees_1 = require("./utils/fees");
 const revenue_1 = require("./utils/revenue");
@@ -490,6 +491,13 @@ app.get("/shopify/store-orders", async (req, res) => {
         for (const o of data.orders) {
             const rev = (0, revenue_1.calculateRevenue)(o);
             const ship = (0, shipping_1.calculateShipping)(o);
+            const profit = (0, profit_1.calculateNetProfit)({
+                adjustedRevenue: rev.adjustedRevenue,
+                totalFees: 0,
+                shippingCost: ship.shippingCost,
+                cogs: 0,
+                tax: rev.tax,
+            });
             await db_1.default.order.upsert({
                 where: { shopifyId: o.id.toString() },
                 update: {
@@ -509,6 +517,9 @@ app.get("/shopify/store-orders", async (req, res) => {
                     financialStatus: rev.financialStatus,
                     shippingCost: ship.shippingCost,
                     isFreeShipping: ship.isFreeShipping,
+                    cogs: profit.cogs,
+                    taxAdjustment: profit.taxAdjustment,
+                    netProfit: profit.netProfit,
                 },
                 create: {
                     shopId: shop.id,
@@ -529,6 +540,9 @@ app.get("/shopify/store-orders", async (req, res) => {
                     financialStatus: rev.financialStatus,
                     shippingCost: ship.shippingCost,
                     isFreeShipping: ship.isFreeShipping,
+                    cogs: profit.cogs,
+                    taxAdjustment: profit.taxAdjustment,
+                    netProfit: profit.netProfit,
                 }
             });
         }

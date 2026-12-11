@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+const metrics_1 = require("./utils/metrics");
 const leaks_1 = require("./utils/leaks");
 const profit_1 = require("./utils/profit");
 const shipping_1 = require("./utils/shipping");
@@ -370,6 +371,28 @@ app.get("/shopify/leak-summary", async (req, res) => {
     catch (err) {
         console.error("Leak summary error:", err);
         res.status(500).send("Error calculating leak summary");
+    }
+});
+let metricsCache = null;
+app.get("/shopify/metrics", async (req, res) => {
+    try {
+        const shop = await db_1.default.shop.findFirst();
+        if (!shop)
+            return res.status(404).send("No shop found");
+        if (metricsCache && metricsCache.shopId === shop.id && metricsCache.expiresAt > Date.now()) {
+            return res.json({ cached: true, ...metricsCache.data });
+        }
+        const orders = await db_1.default.order.findMany({
+            where: { shopId: shop.id },
+            orderBy: { createdAt: "asc" },
+        });
+        const data = (0, metrics_1.aggregateMetrics)(orders);
+        metricsCache = { shopId: shop.id, data, expiresAt: Date.now() + 60000 };
+        res.json({ cached: false, ...data });
+    }
+    catch (err) {
+        console.error("Metrics error:", err);
+        res.status(500).send("Error calculating metrics");
     }
 });
 app.get("/shopify/order-transactions", async (req, res) => {

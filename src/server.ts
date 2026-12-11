@@ -1,5 +1,6 @@
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+import { aggregateMetrics } from "./utils/metrics";
 import { detectLeaks, summarizeLeaks } from "./utils/leaks";
 import { calculateNetProfit, aggregateNetProfit } from "./utils/profit";
 import { calculateShipping } from "./utils/shipping";
@@ -401,6 +402,32 @@ app.get("/shopify/leak-summary", async (req, res) => {
   } catch (err) {
     console.error("Leak summary error:", err);
     res.status(500).send("Error calculating leak summary");
+  }
+});
+
+let metricsCache: { shopId: string; data: any; expiresAt: number } | null = null;
+
+app.get("/shopify/metrics", async (req, res) => {
+  try {
+    const shop = await prisma.shop.findFirst();
+    if (!shop) return res.status(404).send("No shop found");
+
+    if (metricsCache && metricsCache.shopId === shop.id && metricsCache.expiresAt > Date.now()) {
+      return res.json({ cached: true, ...metricsCache.data });
+    }
+
+    const orders = await prisma.order.findMany({
+      where: { shopId: shop.id },
+      orderBy: { createdAt: "asc" },
+    });
+
+    const data = aggregateMetrics(orders);
+    metricsCache = { shopId: shop.id, data, expiresAt: Date.now() + 60_000 };
+
+    res.json({ cached: false, ...data });
+  } catch (err) {
+    console.error("Metrics error:", err);
+    res.status(500).send("Error calculating metrics");
   }
 });
 

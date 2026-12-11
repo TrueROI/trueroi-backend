@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+const leaks_1 = require("./utils/leaks");
 const profit_1 = require("./utils/profit");
 const shipping_1 = require("./utils/shipping");
 const fees_1 = require("./utils/fees");
@@ -345,6 +346,30 @@ app.get("/shopify/profit-summary", async (req, res) => {
     catch (err) {
         console.error("Profit summary error:", err);
         res.status(500).send("Error calculating profit summary");
+    }
+});
+app.get("/shopify/leak-summary", async (req, res) => {
+    try {
+        const shop = await db_1.default.shop.findFirst();
+        if (!shop)
+            return res.status(404).send("No shop found");
+        const orders = await db_1.default.order.findMany({
+            where: { shopId: shop.id },
+            orderBy: { createdAt: "asc" },
+        });
+        for (const order of orders) {
+            const { leakFlags, hasLeak } = (0, leaks_1.detectLeaks)(order);
+            await db_1.default.order.update({
+                where: { id: order.id },
+                data: { leakFlags, hasLeak },
+            });
+        }
+        const summary = (0, leaks_1.summarizeLeaks)(orders);
+        res.json(summary);
+    }
+    catch (err) {
+        console.error("Leak summary error:", err);
+        res.status(500).send("Error calculating leak summary");
     }
 });
 app.get("/shopify/order-transactions", async (req, res) => {

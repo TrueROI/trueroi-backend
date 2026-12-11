@@ -1,5 +1,6 @@
 console.log("RUNNING SERVER.TS VERSION: 2026-09-26");
 console.log("SERVER STARTING...");
+import { detectLeaks, summarizeLeaks } from "./utils/leaks";
 import { calculateNetProfit, aggregateNetProfit } from "./utils/profit";
 import { calculateShipping } from "./utils/shipping";
 import { calculateFees } from "./utils/fees";
@@ -374,6 +375,32 @@ app.get("/shopify/profit-summary", async (req, res) => {
   } catch (err) {
     console.error("Profit summary error:", err);
     res.status(500).send("Error calculating profit summary");
+  }
+});
+
+app.get("/shopify/leak-summary", async (req, res) => {
+  try {
+    const shop = await prisma.shop.findFirst();
+    if (!shop) return res.status(404).send("No shop found");
+
+    const orders = await prisma.order.findMany({
+      where: { shopId: shop.id },
+      orderBy: { createdAt: "asc" },
+    });
+
+    for (const order of orders) {
+      const { leakFlags, hasLeak } = detectLeaks(order);
+      await prisma.order.update({
+        where: { id: order.id },
+        data: { leakFlags, hasLeak },
+      });
+    }
+
+    const summary = summarizeLeaks(orders);
+    res.json(summary);
+  } catch (err) {
+    console.error("Leak summary error:", err);
+    res.status(500).send("Error calculating leak summary");
   }
 });
 

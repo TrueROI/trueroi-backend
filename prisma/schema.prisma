@@ -87,4 +87,6 @@ model Order {
   cogs             Decimal? @db.Decimal(12, 2)
   taxAdjustment    Decimal? @db.Decimal(12, 2)
   netProfit        Decimal? @db.Decimal(12, 2)
+  leakFlags        String[] @default([])
+  hasLeak          Boolean? @default(false)
 }

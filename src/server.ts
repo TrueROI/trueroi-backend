@@ -445,6 +445,97 @@ app.get("/shopify/metrics", async (req, res) => {
   }
 });
 
+let dashboardCache: { key: string; expiresAt: number; data: any } | null = null;
+
+app.get("/shopify/dashboard", async (req, res) => {
+  try {
+    const shop = await prisma.shop.findFirst();
+    if (!shop) return res.status(404).send("Shop not found");
+
+    const page = Math.max(1, parseInt(String(req.query.page ?? "1"), 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? "20"), 10) || 20));
+    const cacheKey = `${shop.id}:${page}:${limit}`;
+
+    if (dashboardCache && dashboardCache.key === cacheKey && dashboardCache.expiresAt > Date.now()) {
+      return res.json({ cached: true, ...dashboardCache.data });
+    }
+
+    const orders = await prisma.order.findMany({
+      where: { shopId: shop.id },
+      include: { lineItems: true },
+      orderBy: { createdAt: "desc" },
+    });
+
+    // Aggregated metrics (5.6)
+    const metrics = aggregateMetrics(orders);
+
+    // Leak detection summary (5.5)
+    const ordersWithFlags = orders.map((o: any) => ({ ...o, ...detectLeaks(o) }));
+    const leaks = summarizeLeaks(ordersWithFlags);
+
+    // Profit engine results (5.4)
+    const profitEngine = {
+      totalRevenue: metrics.totalRevenue,
+      totalFees: metrics.totalFees,
+      totalShipping: metrics.totalShipping,
+      totalNet: metrics.totalNet,
+      averageOrderValue: metrics.averageOrderValue,
+      profitPerProduct: metrics.profitPerProduct,
+      profitPerCustomer: metrics.profitPerCustomer,
+    };
+
+    // Charts-ready data: arrays of { periodStart, netProfit } + leak counts
+    const charts = {
+      profitPerDay: aggregateNetProfit(orders, "day"),
+      profitPerWeek: aggregateNetProfit(orders, "week"),
+      profitPerMonth: aggregateNetProfit(orders, "month"),
+      leakCounts: Object.entries(leaks.counts).map(([flag, count]) => ({ flag, count })),
+    };
+
+    // Last sync = most recently updated order row
+    const lastSync = orders.length
+      ? new Date(Math.max(...orders.map((o: any) => new Date(o.updatedAt).getTime()))).toISOString()
+      : null;
+
+    // Pagination over the order list (metrics above always cover ALL orders)
+    const totalOrders = orders.length;
+    const totalPages = Math.max(1, Math.ceil(totalOrders / limit));
+    const recentOrders = orders.slice((page - 1) * limit, page * limit).map((o: any) => ({
+      id: o.shopifyId,
+      name: o.name,
+      email: o.email,
+      currency: o.currency,
+      financialStatus: o.financialStatus,
+      adjustedRevenue: Number(o.adjustedRevenue ?? 0),
+      totalFees: Number(o.totalFees ?? 0),
+      shippingCost: Number(o.shippingCost ?? 0),
+      cogs: Number(o.cogs ?? 0),
+      netProfit: Number(o.netProfit ?? 0),
+      hasLeak: o.hasLeak ?? false,
+      leakFlags: o.leakFlags ?? [],
+      createdAt: o.createdAt,
+    }));
+
+    const data = {
+      shop: { domain: shop.domain, name: shop.name },
+      metrics,
+      leaks,
+      profitEngine,
+      charts,
+      lastSync,
+      recentOrders,
+      pagination: { page, limit, totalOrders, totalPages },
+    };
+
+    dashboardCache = { key: cacheKey, expiresAt: Date.now() + 60_000, data };
+
+    res.json({ cached: false, ...data });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error loading dashboard");
+  }
+});
+
 app.get("/shopify/order-transactions", async (req, res) => {
   try {
     const orderId = req.query.orderId as string;

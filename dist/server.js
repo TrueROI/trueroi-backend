@@ -591,11 +591,15 @@ app.get("/shopify/store-orders", async (req, res) => {
         for (const o of data.orders) {
             const rev = (0, revenue_1.calculateRevenue)(o);
             const ship = (0, shipping_1.calculateShipping)(o);
+            // Load what's already stored so a re-sync doesn't wipe real fees/COGS/shipping cost back to $0.
+            const existing = await db_1.default.order.findUnique({
+                where: { shopifyId: o.id.toString() },
+            });
             const profit = (0, profit_1.calculateNetProfit)({
                 adjustedRevenue: rev.adjustedRevenue,
-                totalFees: 0,
-                shippingCost: ship.shippingCost,
-                cogs: 0,
+                totalFees: existing?.totalFees ? Number(existing.totalFees) : 0,
+                shippingCost: existing?.shippingCost != null ? Number(existing.shippingCost) : ship.shippingCost,
+                cogs: existing?.cogs ? Number(existing.cogs) : 0,
                 tax: rev.tax,
             });
             const savedOrder = await db_1.default.order.upsert({
@@ -615,9 +619,9 @@ app.get("/shopify/store-orders", async (req, res) => {
                     giftCardAmount: rev.giftCards,
                     currency: rev.currency,
                     financialStatus: rev.financialStatus,
-                    shippingCost: ship.shippingCost,
+                    shippingCost: existing?.shippingCost ?? ship.shippingCost,
                     isFreeShipping: ship.isFreeShipping,
-                    cogs: profit.cogs,
+                    cogs: existing?.cogs ?? profit.cogs,
                     taxAdjustment: profit.taxAdjustment,
                     netProfit: profit.netProfit,
                 },

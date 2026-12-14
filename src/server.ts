@@ -660,13 +660,20 @@ app.get("/shopify/store-orders", async (req, res) => {
     for (const o of data.orders) {
       const rev = calculateRevenue(o);
       const ship = calculateShipping(o);
+
+      // Load what's already stored so a re-sync doesn't wipe real fees/COGS/shipping cost back to $0.
+      const existing = await prisma.order.findUnique({
+        where: { shopifyId: o.id.toString() },
+      });
+
       const profit = calculateNetProfit({
         adjustedRevenue: rev.adjustedRevenue,
-        totalFees: 0,
-        shippingCost: ship.shippingCost,
-        cogs: 0,
+        totalFees: existing?.totalFees ? Number(existing.totalFees) : 0,
+        shippingCost: existing?.shippingCost != null ? Number(existing.shippingCost) : ship.shippingCost,
+        cogs: existing?.cogs ? Number(existing.cogs) : 0,
         tax: rev.tax,
       });
+
       const savedOrder = await prisma.order.upsert({
         where: { shopifyId: o.id.toString() },
         update: {
@@ -684,9 +691,9 @@ app.get("/shopify/store-orders", async (req, res) => {
           giftCardAmount: rev.giftCards,
           currency: rev.currency,
           financialStatus: rev.financialStatus,
-          shippingCost: ship.shippingCost,
+          shippingCost: existing?.shippingCost ?? ship.shippingCost,
           isFreeShipping: ship.isFreeShipping,
-          cogs: profit.cogs,
+          cogs: existing?.cogs ?? profit.cogs,
           taxAdjustment: profit.taxAdjustment,
           netProfit: profit.netProfit,
         },

@@ -839,11 +839,12 @@ app.post("/shopify/billing/register-webhook", async (req, res) => {
 app.post("/shopify/webhooks/app-subscriptions-update", async (req, res) => {
     try {
         const sub = req.body?.app_subscription;
+        const subscriptionId = sub?.admin_graphql_api_id ?? sub?.id;
         console.log("[WEBHOOK] app_subscriptions/update:", JSON.stringify(req.body));
-        if (sub?.id) {
+        if (subscriptionId) {
             const status = String(sub.status ?? "").toLowerCase();
             await db_1.default.user.updateMany({
-                where: { subscriptionId: sub.id },
+                where: { subscriptionId },
                 data: {
                     subscriptionStatus: status,
                     ...(status === "cancelled" || status === "expired" ? { plan: "free" } : {}),

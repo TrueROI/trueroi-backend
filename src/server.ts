@@ -536,6 +536,119 @@ app.get("/shopify/dashboard", async (req, res) => {
   }
 });
 
+app.get("/shopify/orders", async (req, res) => {
+  try {
+    const shop = await prisma.shop.findFirst();
+    if (!shop) return res.status(404).send("Shop not found");
+
+    const page = Math.max(1, parseInt(String(req.query.page ?? "1"), 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? "20"), 10) || 20));
+    const sort = String(req.query.sort ?? "date_desc");
+    const leak = req.query.leak ? String(req.query.leak) : null;
+    const product = req.query.product ? String(req.query.product) : null;
+    const from = req.query.from ? new Date(String(req.query.from)) : null;
+    const to = req.query.to ? new Date(String(req.query.to)) : null;
+
+    const orders = await prisma.order.findMany({
+      where: {
+        shopId: shop.id,
+        ...(from || to
+          ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
+          : {}),
+        ...(product
+          ? {
+              lineItems: {
+                some: {
+                  OR: [
+                    { productId: product },
+                    { title: { contains: product, mode: "insensitive" } },
+                  ],
+                },
+              },
+            }
+          : {}),
+      },
+      include: { lineItems: true },
+    });
+
+    // Fully processed orders: raw Shopify values + processed profit values + leak flags
+    let processed = orders.map((o: any) => {
+      const { leakFlags, hasLeak } = detectLeaks(o);
+      return {
+        id: o.shopifyId,
+        name: o.name,
+        email: o.email,
+        currency: o.currency,
+        financialStatus: o.financialStatus,
+        createdAt: o.createdAt,
+        raw: {
+          totalPrice: o.totalPrice,
+          rawRevenue: Number(o.rawRevenue ?? 0),
+          subtotal: Number(o.subtotal ?? 0),
+          totalDiscounts: Number(o.totalDiscounts ?? 0),
+          totalRefunds: Number(o.totalRefunds ?? 0),
+          totalTax: Number(o.totalTax ?? 0),
+          totalShippingCharged: Number(o.totalShipping ?? 0),
+          totalTip: Number(o.totalTip ?? 0),
+          giftCardAmount: Number(o.giftCardAmount ?? 0),
+        },
+        processed: {
+          adjustedRevenue: Number(o.adjustedRevenue ?? 0),
+          totalFees: Number(o.totalFees ?? 0),
+          appFees: Number(o.appFees ?? 0),
+          marketplaceFees: Number(o.marketplaceFees ?? 0),
+          shippingCost: Number(o.shippingCost ?? 0),
+          isFreeShipping: o.isFreeShipping ?? false,
+          cogs: Number(o.cogs ?? 0),
+          taxAdjustment: Number(o.taxAdjustment ?? 0),
+          netProfit: Number(o.netProfit ?? 0),
+        },
+        leakFlags,
+        hasLeak,
+        lineItems: o.lineItems.map((item: any) => ({
+          id: item.shopifyId,
+          productId: item.productId,
+          variantId: item.variantId,
+          title: item.title,
+          quantity: item.quantity,
+          price: Number(item.price ?? 0),
+          totalDiscount: Number(item.totalDiscount ?? 0),
+          giftCard: item.giftCard ?? false,
+        })),
+      };
+    });
+
+    // Leak-type filter (after flags are computed fresh)
+    if (leak) {
+      processed = processed.filter((o: any) => o.leakFlags.includes(leak));
+    }
+
+    // Sorting: date_desc | date_asc | profit_desc | profit_asc | revenue_desc | revenue_asc
+    const sorters: Record<string, (a: any, b: any) => number> = {
+      date_desc: (a, b) => +new Date(b.createdAt) - +new Date(a.createdAt),
+      date_asc: (a, b) => +new Date(a.createdAt) - +new Date(b.createdAt),
+      profit_desc: (a, b) => b.processed.netProfit - a.processed.netProfit,
+      profit_asc: (a, b) => a.processed.netProfit - b.processed.netProfit,
+      revenue_desc: (a, b) => b.processed.adjustedRevenue - a.processed.adjustedRevenue,
+      revenue_asc: (a, b) => a.processed.adjustedRevenue - b.processed.adjustedRevenue,
+    };
+    processed.sort(sorters[sort] ?? sorters.date_desc);
+
+    const totalOrders = processed.length;
+    const totalPages = Math.max(1, Math.ceil(totalOrders / limit));
+    const pageOrders = processed.slice((page - 1) * limit, page * limit);
+
+    res.json({
+      orders: pageOrders,
+      pagination: { page, limit, totalOrders, totalPages },
+      filters: { from, to, product, leak, sort },
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error loading orders");
+  }
+});
+
 app.get("/shopify/order-transactions", async (req, res) => {
   try {
     const orderId = req.query.orderId as string;

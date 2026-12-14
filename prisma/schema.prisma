@@ -19,6 +19,8 @@ model User {
   subscriptionStatus String  @default("none")
   timezone           String  @default("UTC")
   currency           String  @default("USD")
+  subscriptionId     String?
+  currentPeriodEnd   DateTime?
 }
 
 model Shop {

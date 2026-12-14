@@ -710,6 +710,225 @@ app.get("/shopify/profile", async (req, res) => {
   }
 });
 
+// ---------- 6.4 Billing (Shopify Billing API) ----------
+// Placeholder prices — change these when you decide real pricing.
+const PLAN_PRICES: Record<string, number> = { pro: 29, scale: 79 };
+
+async function shopifyGraphQL(shopDomain: string, tokenValue: string, query: string, variables: any = {}) {
+  const response = await fetch(`https://${shopDomain}/admin/api/2026-04/graphql.json`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Shopify-Access-Token": tokenValue,
+    },
+    body: JSON.stringify({ query, variables }),
+  });
+  const data: any = await response.json();
+  if (!response.ok || data.errors) {
+    throw new Error(`GraphQL call failed: ${JSON.stringify(data.errors ?? data)}`);
+  }
+  return data.data;
+}
+
+async function getShopAndToken() {
+  const shop = await prisma.shop.findFirst({ include: { user: true } });
+  if (!shop) return null;
+  const token = await prisma.token.findFirst({
+    where: { shopId: shop.id },
+    orderBy: [{ createdAt: "desc" }],
+  });
+  if (!token || !token.value) return null;
+  return { shop, tokenValue: token.value };
+}
+
+// Create billing session: returns a confirmationUrl the merchant approves in Shopify
+app.post("/shopify/billing/create", async (req, res) => {
+  try {
+    const plan = String(req.body?.plan ?? "pro");
+    const price = PLAN_PRICES[plan];
+    if (!price) return res.status(400).json({ error: `Unknown plan: ${plan}` });
+
+    const ctx = await getShopAndToken();
+    if (!ctx) return res.status(404).send("Shop or token not found");
+
+    const data = await shopifyGraphQL(ctx.shop.domain, ctx.tokenValue, `
+      mutation CreateSubscription($name: String!, $returnUrl: URL!, $test: Boolean!, $amount: Decimal!) {
+        appSubscriptionCreate(
+          name: $name
+          returnUrl: $returnUrl
+          test: $test
+          lineItems: [{ plan: { appRecurringPricingDetails: {
+            price: { amount: $amount, currencyCode: USD }
+            interval: EVERY_30_DAYS
+          } } }]
+        ) {
+          appSubscription { id status }
+          confirmationUrl
+          userErrors { field message }
+        }
+      }`, {
+      name: `TrueROI ${plan}`,
+      returnUrl: `${process.env.APP_URL ?? "https://trueroi-backend-production.up.railway.app"}/shopify/billing/status`,
+      test: process.env.BILLING_TEST !== "false",
+      amount: price,
+    });
+
+    const result = data.appSubscriptionCreate;
+    if (result.userErrors?.length) {
+      return res.status(400).json({ error: result.userErrors });
+    }
+
+    // Store billing status in DB (pending until merchant approves)
+    await prisma.user.update({
+      where: { id: ctx.shop.userId },
+      data: {
+        plan,
+        subscriptionStatus: "pending",
+        subscriptionId: result.appSubscription.id,
+      },
+    });
+
+    res.json({ confirmationUrl: result.confirmationUrl, subscription: result.appSubscription });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error creating billing session");
+  }
+});
+
+// Subscription status check: asks Shopify what's active, syncs DB, returns it
+app.get("/shopify/billing/status", async (req, res) => {
+  try {
+    const ctx = await getShopAndToken();
+    if (!ctx) return res.status(404).send("Shop or token not found");
+
+    const data = await shopifyGraphQL(ctx.shop.domain, ctx.tokenValue, `
+      query {
+        currentAppInstallation {
+          activeSubscriptions {
+            id
+            name
+            status
+            currentPeriodEnd
+            test
+          }
+        }
+      }`);
+
+    const active = data.currentAppInstallation.activeSubscriptions?.[0] ?? null;
+
+    if (active) {
+      // Handle subscription activation
+      await prisma.user.update({
+        where: { id: ctx.shop.userId },
+        data: {
+          subscriptionStatus: active.status.toLowerCase(),
+          subscriptionId: active.id,
+          currentPeriodEnd: active.currentPeriodEnd ? new Date(active.currentPeriodEnd) : null,
+        },
+      });
+    }
+
+    const user: any = await prisma.user.findUnique({ where: { id: ctx.shop.userId } });
+    res.json({
+      plan: user.plan,
+      status: active ? active.status.toLowerCase() : user.subscriptionStatus,
+      subscriptionId: user.subscriptionId,
+      currentPeriodEnd: user.currentPeriodEnd,
+      activeSubscription: active,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error checking billing status");
+  }
+});
+
+// Handle subscription cancellation
+app.post("/shopify/billing/cancel", async (req, res) => {
+  try {
+    const ctx = await getShopAndToken();
+    if (!ctx) return res.status(404).send("Shop or token not found");
+
+    const user: any = await prisma.user.findUnique({ where: { id: ctx.shop.userId } });
+    if (!user.subscriptionId) return res.status(400).json({ error: "No subscription to cancel" });
+
+    const data = await shopifyGraphQL(ctx.shop.domain, ctx.tokenValue, `
+      mutation CancelSubscription($id: ID!) {
+        appSubscriptionCancel(id: $id) {
+          appSubscription { id status }
+          userErrors { field message }
+        }
+      }`, { id: user.subscriptionId });
+
+    const result = data.appSubscriptionCancel;
+    if (result.userErrors?.length) {
+      return res.status(400).json({ error: result.userErrors });
+    }
+
+    await prisma.user.update({
+      where: { id: ctx.shop.userId },
+      data: { plan: "free", subscriptionStatus: "cancelled", currentPeriodEnd: null },
+    });
+
+    res.json({ cancelled: true, subscription: result.appSubscription });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error cancelling subscription");
+  }
+});
+
+// Register the billing webhook with Shopify (run once)
+app.post("/shopify/billing/register-webhook", async (req, res) => {
+  try {
+    const ctx = await getShopAndToken();
+    if (!ctx) return res.status(404).send("Shop or token not found");
+
+    const callbackUrl = `${process.env.APP_URL ?? "https://trueroi-backend-production.up.railway.app"}/shopify/webhooks/app-subscriptions-update`;
+
+    const data = await shopifyGraphQL(ctx.shop.domain, ctx.tokenValue, `
+      mutation RegisterWebhook($callbackUrl: URL!) {
+        webhookSubscriptionCreate(
+          topic: APP_SUBSCRIPTIONS_UPDATE
+          webhookSubscription: { callbackUrl: $callbackUrl, format: JSON }
+        ) {
+          webhookSubscription { id topic callbackUrl }
+          userErrors { field message }
+        }
+      }`, { callbackUrl });
+
+    const result = data.webhookSubscriptionCreate;
+    if (result.userErrors?.length) {
+      return res.status(400).json({ error: result.userErrors });
+    }
+    res.json({ registered: result.webhookSubscription });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error registering webhook");
+  }
+});
+
+// Webhook for billing updates: Shopify pings this when a subscription changes
+app.post("/shopify/webhooks/app-subscriptions-update", async (req, res) => {
+  try {
+    const sub = req.body?.app_subscription;
+    console.log("[WEBHOOK] app_subscriptions/update:", JSON.stringify(req.body));
+
+    if (sub?.id) {
+      const status = String(sub.status ?? "").toLowerCase();
+      await prisma.user.updateMany({
+        where: { subscriptionId: sub.id },
+        data: {
+          subscriptionStatus: status,
+          ...(status === "cancelled" || status === "expired" ? { plan: "free" } : {}),
+        },
+      });
+    }
+    res.status(200).send("OK");
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Webhook error");
+  }
+});
+
 app.get("/shopify/order-transactions", async (req, res) => {
   try {
     const orderId = req.query.orderId as string;

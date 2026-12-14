@@ -15,6 +15,10 @@ model User {
   name      String?
   shops     Shop[]
   tokens    Token[]
+  plan               String  @default("free")
+  subscriptionStatus String  @default("none")
+  timezone           String  @default("UTC")
+  currency           String  @default("USD")
 }
 
 model Shop {

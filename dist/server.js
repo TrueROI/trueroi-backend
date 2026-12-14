@@ -593,6 +593,64 @@ app.get("/shopify/orders", async (req, res) => {
         res.status(500).send("Error loading orders");
     }
 });
+app.get("/shopify/profile", async (req, res) => {
+    try {
+        const shop = await db_1.default.shop.findFirst({ include: { user: true } });
+        if (!shop)
+            return res.status(404).send("Shop not found");
+        const user = shop.user;
+        // Usage this month
+        const startOfMonth = new Date();
+        startOfMonth.setUTCDate(1);
+        startOfMonth.setUTCHours(0, 0, 0, 0);
+        const [ordersThisMonth, totalOrders, totalProducts] = await Promise.all([
+            db_1.default.order.count({ where: { shopId: shop.id, createdAt: { gte: startOfMonth } } }),
+            db_1.default.order.count({ where: { shopId: shop.id } }),
+            db_1.default.product.count({ where: { shopId: shop.id } }),
+        ]);
+        // Usage limits per plan (change these numbers whenever pricing is decided)
+        const PLAN_LIMITS = {
+            free: { ordersPerMonth: 100, shops: 1 },
+            pro: { ordersPerMonth: 1000, shops: 3 },
+            scale: { ordersPerMonth: 10000, shops: 10 },
+        };
+        const limits = PLAN_LIMITS[user.plan] ?? PLAN_LIMITS.free;
+        res.json({
+            user: {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                createdAt: user.createdAt,
+            },
+            shop: {
+                id: shop.id,
+                name: shop.name,
+                domain: shop.domain,
+                email: shop.email,
+                connectedAt: shop.createdAt,
+            },
+            subscription: {
+                plan: user.plan,
+                status: user.subscriptionStatus,
+            },
+            usage: {
+                ordersThisMonth,
+                totalOrders,
+                totalProducts,
+                limits,
+                remainingOrdersThisMonth: Math.max(0, limits.ordersPerMonth - ordersThisMonth),
+            },
+            settings: {
+                timezone: user.timezone,
+                currency: user.currency,
+            },
+        });
+    }
+    catch (err) {
+        console.error(err);
+        res.status(500).send("Error loading profile");
+    }
+});
 app.get("/shopify/order-transactions", async (req, res) => {
     try {
         const orderId = req.query.orderId;
